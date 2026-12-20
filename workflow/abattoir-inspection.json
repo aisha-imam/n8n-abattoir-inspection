@@ -1,0 +1,592 @@
+{
+  "name": "Abattoir Meat Inspection & Food Safety Reporting",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Abattoir Meat Inspection & Food Safety Reporting\n**Designed and built by Aisha Imam, DVM**\n\nMeat inspectors log each day's ante-mortem and post-mortem results on a phone-friendly form. The workflow checks the numbers add up, logs them to Google Sheets, and immediately emails the supervising veterinarian when a notifiable or zoonotic disease is suspected or condemnations are unusually high. Every Monday it emails a weekly report with condemnation rates by species, top causes and the week-on-week trend.\n\nThresholds and recipients are set in **Config**. All data shown in demos is fictional.",
+        "height": 300,
+        "width": 2000,
+        "color": "5"
+      },
+      "id": "33bcf4e7-33e2-4d95-9209-286f064d44d3",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Daily Meat Inspection Record",
+        "formDescription": "Complete at the end of each slaughter session. All counts are numbers of animals or carcasses.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Inspector",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Date",
+              "fieldType": "date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Species",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Cattle"
+                  },
+                  {
+                    "option": "Goat"
+                  },
+                  {
+                    "option": "Sheep"
+                  },
+                  {
+                    "option": "Pig"
+                  },
+                  {
+                    "option": "Camel"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Animals Presented",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Rejected at Ante-mortem",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Carcasses Passed Fit",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Whole Carcasses Condemned",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Carcasses with Partial Condemnation",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Main Condemnation Cause",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "None"
+                  },
+                  {
+                    "option": "Tuberculous lesions"
+                  },
+                  {
+                    "option": "Fascioliasis (liver flukes)"
+                  },
+                  {
+                    "option": "Cysticercosis"
+                  },
+                  {
+                    "option": "Hydatid cysts"
+                  },
+                  {
+                    "option": "Abscesses"
+                  },
+                  {
+                    "option": "Bruising or trauma"
+                  },
+                  {
+                    "option": "Jaundice"
+                  },
+                  {
+                    "option": "Emaciation"
+                  },
+                  {
+                    "option": "Pneumonia"
+                  },
+                  {
+                    "option": "Other"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Organs Condemned",
+              "fieldType": "textarea"
+            },
+            {
+              "fieldLabel": "Notifiable or Zoonotic Disease Suspected?",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "No"
+                  },
+                  {
+                    "option": "Yes"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Notes",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Inspection record saved. Thank you."
+            }
+          }
+        }
+      },
+      "id": "24e5a33c-0a4a-4ad6-97f2-adad4490eb52",
+      "name": "Daily Inspection Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "4363f794-a3c2-4232-a889-b61f3f08c687"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  geminiModel: 'gemini-2.5-flash',\n  abattoir: 'Municipal Abattoir (demo)',\n  supervisingVet: 'REPLACE_vet@example.com',\n  reportRecipients: 'REPLACE_vet@example.com, REPLACE_director@example.com',\n  wholeCondemnationAlertPct: 5,     // alert when whole condemnations exceed this % of slaughtered animals\n  alertCauses: ['Tuberculous lesions', 'Cysticercosis', 'Hydatid cysts'],   // zoonotic: always alert\n} }];"
+      },
+      "id": "dc633d9f-1033-4acd-8b0f-6f4ee86169b5",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Make sure the numbers add up, then calculate rates.\nconst cfg = $('Config').first().json;\nconst f = $('Daily Inspection Form').first().json;\nconst n = k => Math.max(0, Math.round(Number(f[k]) || 0));\nconst presented = n('Animals Presented'), rejected = n('Rejected at Ante-mortem');\nconst passed = n('Carcasses Passed Fit'), whole = n('Whole Carcasses Condemned'), partial = n('Carcasses with Partial Condemnation');\nconst slaughtered = presented - rejected;\nconst issues = [];\nif (rejected > presented) issues.push('more animals rejected than presented');\nif (passed + whole !== slaughtered) issues.push(`passed (${passed}) + whole condemned (${whole}) should equal slaughtered (${slaughtered})`);\nif (partial > passed) issues.push('partial condemnations exceed carcasses passed');\nconst wholePct = slaughtered > 0 ? +(100 * whole / slaughtered).toFixed(1) : 0;\nconst cause = f['Main Condemnation Cause'];\nconst suspected = f['Notifiable or Zoonotic Disease Suspected?'] === 'Yes';\nconst alertReasons = [];\nif (suspected) alertReasons.push('notifiable or zoonotic disease suspected');\nif (cfg.alertCauses.includes(cause)) alertReasons.push(`zoonotic finding: ${cause}`);\nif (wholePct > cfg.wholeCondemnationAlertPct) alertReasons.push(`whole-carcass condemnation ${wholePct}% (limit ${cfg.wholeCondemnationAlertPct}%)`);\nif (issues.length) alertReasons.push('record does not add up, please verify');\nreturn [{ json: {\n  'Date': f['Date'], 'Inspector': f['Inspector'], 'Species': f['Species'], 'Presented': presented,\n  'Ante-mortem Rejected': rejected, 'Slaughtered': slaughtered, 'Passed Fit': passed, 'Whole Condemned': whole,\n  'Partial Condemned': partial, 'Whole Condemned %': wholePct, 'Main Cause': cause, 'Organs Condemned': f['Organs Condemned'] || '',\n  'Disease Suspected': suspected ? 'Yes' : 'No', 'Data Issues': issues.join('; '), 'Alert': alertReasons.join('; '),\n  'Notes': f['Notes'] || '', 'Logged At': new Date().toISOString(),\n} }];"
+      },
+      "id": "108d2905-2336-4183-9f33-96384baed136",
+      "name": "Check & Calculate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Inspections",
+          "mode": "name",
+          "cachedResultName": "Inspections"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "3286566e-3e8c-4482-835e-a9d33fb7db21",
+      "name": "Log Inspection",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "36d6732f-6872-4d99-8248-e566a916c687",
+              "leftValue": "={{ !!$('Check & Calculate').item.json.Alert }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8a556198-41de-4b55-8cc4-ea700cc18c3a",
+      "name": "Alert Vet?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.supervisingVet }}",
+        "subject": "=URGENT inspection alert: {{ $('Check & Calculate').item.json.Species }}, {{ $('Check & Calculate').item.json.Date }}",
+        "emailType": "text",
+        "message": "=Inspection alert from {{ $('Config').first().json.abattoir }}\n\nReason: {{ $('Check & Calculate').item.json.Alert }}\n\nInspector: {{ $('Check & Calculate').item.json.Inspector }}\nSpecies: {{ $('Check & Calculate').item.json.Species }}\nSlaughtered: {{ $('Check & Calculate').item.json.Slaughtered }} | Whole condemned: {{ $('Check & Calculate').item.json['Whole Condemned'] }} ({{ $('Check & Calculate').item.json['Whole Condemned %'] }}%) | Partial: {{ $('Check & Calculate').item.json['Partial Condemned'] }}\nMain cause: {{ $('Check & Calculate').item.json['Main Cause'] }}\nOrgans condemned: {{ $('Check & Calculate').item.json['Organs Condemned'] || '-' }}\nNotes: {{ $('Check & Calculate').item.json.Notes || '-' }}\n\nPlease review and decide on any trace-back or reporting required.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "d7a49a99-5cbd-4c61-ba95-9312be463b94",
+      "name": "Urgent Email to Vet",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        -80
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "### Weekly report (Mondays 7am)\nNumbers are calculated in code. Gemini only writes the summary paragraph from those numbers.",
+        "height": 460,
+        "width": 1600,
+        "color": "7"
+      },
+      "id": "12a2f67b-8d6d-440f-afbd-72538a59c6aa",
+      "name": "Note: Weekly",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "6633e809-1246-4a96-87bb-3406ca8e45fc",
+      "name": "Every Monday 7am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  geminiModel: 'gemini-2.5-flash',\n  abattoir: 'Municipal Abattoir (demo)',\n  supervisingVet: 'REPLACE_vet@example.com',\n  reportRecipients: 'REPLACE_vet@example.com, REPLACE_director@example.com',\n  wholeCondemnationAlertPct: 5,     // alert when whole condemnations exceed this % of slaughtered animals\n  alertCauses: ['Tuberculous lesions', 'Cysticercosis', 'Hydatid cysts'],   // zoonotic: always alert\n} }];"
+      },
+      "id": "26fe2cfb-0232-419c-992f-a856abdd2c7a",
+      "name": "Config (weekly)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Inspections",
+          "mode": "name",
+          "cachedResultName": "Inspections"
+        },
+        "options": {}
+      },
+      "id": "ae6db635-336a-4a61-b3c2-b3c65fbdb093",
+      "name": "Read Inspections",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        460
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// This week vs last week, by species. All maths here, none by the AI.\nconst rows = $input.all().map(i => i.json).filter(r => r['Date']);\nconst day = d => { const x = new Date(d + 'T00:00:00'); return isNaN(x) ? null : x; };\nconst today = new Date(); today.setHours(0, 0, 0, 0);\nconst ago = n => { const d = new Date(today); d.setDate(d.getDate() - n); return d; };\nconst inRange = (r, a, b) => { const d = day(r['Date']); return d && d >= a && d < b; };\nconst thisWk = rows.filter(r => inRange(r, ago(7), today)), lastWk = rows.filter(r => inRange(r, ago(14), ago(7)));\nconst sum = (list, k) => list.reduce((s, r) => s + (Number(r[k]) || 0), 0);\nconst pct = (a, b) => (b ? +(100 * a / b).toFixed(1) : 0);\nconst species = [...new Set(thisWk.map(r => r['Species']))].sort();\nconst bySpecies = species.map(s => {\n  const t = thisWk.filter(r => r['Species'] === s), l = lastWk.filter(r => r['Species'] === s);\n  const sl = sum(t, 'Slaughtered'), wh = sum(t, 'Whole Condemned'), pa = sum(t, 'Partial Condemned');\n  const lastPct = pct(sum(l, 'Whole Condemned'), sum(l, 'Slaughtered'));\n  return { species: s, slaughtered: sl, whole: wh, partial: pa, wholePct: pct(wh, sl), lastWholePct: l.length ? lastPct : null };\n});\nconst causes = {};\nthisWk.filter(r => r['Main Cause'] && r['Main Cause'] !== 'None').forEach(r => { causes[r['Main Cause']] = (causes[r['Main Cause']] || 0) + 1; });\nconst topCauses = Object.entries(causes).sort((a, b) => b[1] - a[1]).slice(0, 5);\nconst totals = { records: thisWk.length, slaughtered: sum(thisWk, 'Slaughtered'), whole: sum(thisWk, 'Whole Condemned'),\n  partial: sum(thisWk, 'Partial Condemned'), rejected: sum(thisWk, 'Ante-mortem Rejected'),\n  alerts: thisWk.filter(r => r['Alert']).length, suspected: thisWk.filter(r => r['Disease Suspected'] === 'Yes').length };\ntotals.wholePct = pct(totals.whole, totals.slaughtered);\nconst fmt = d => d.toISOString().slice(0, 10);\nreturn [{ json: { period: `${fmt(ago(7))} to ${fmt(ago(1))}`, totals, bySpecies, topCauses } }];"
+      },
+      "id": "1236ce34-53f7-4ec9-9262-61017fd08a7a",
+      "name": "Weekly Statistics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Config').first().json.geminiModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'You are assisting a veterinary public health officer. Write a 3-4 sentence summary of this week\\'s abattoir meat inspection results for the Director of Veterinary Services. Use ONLY the numbers given, do not invent any. Mention the overall condemnation rate, the species and causes that need attention, and any change from last week. Plain text, no headings.\\n\\nData: ' + JSON.stringify($json) }] }], generationConfig: { temperature: 0.2 } }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "ac813da6-e4cc-4f77-9a72-b4c0efbb9b71",
+      "name": "Gemini: Write Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        460
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE",
+          "name": "Gemini API key (x-goog-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// HTML email with a table. Falls back to a plain sentence if the AI summary is missing.\nconst s = $('Weekly Statistics').first().json, cfg = $('Config (weekly)').first().json;\nlet summary = '';\ntry { summary = $json.candidates[0].content.parts[0].text.trim(); } catch (e) {}\nif (!summary) summary = `${s.totals.records} inspection records this week: ${s.totals.slaughtered} animals slaughtered, ${s.totals.whole} whole carcasses condemned (${s.totals.wholePct}%).`;\nconst esc = v => String(v ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));\nconst trend = r => r.lastWholePct === null ? '-' : r.wholePct > r.lastWholePct ? `▲ from ${r.lastWholePct}%` : r.wholePct < r.lastWholePct ? `▼ from ${r.lastWholePct}%` : 'no change';\nconst td = 'style=\"padding:6px 10px;border-bottom:1px solid #ddd\"';\nconst rows = s.bySpecies.map(r => `<tr><td ${td}>${esc(r.species)}</td><td ${td}>${r.slaughtered}</td><td ${td}>${r.whole}</td><td ${td}>${r.wholePct}%</td><td ${td}>${esc(trend(r))}</td><td ${td}>${r.partial}</td></tr>`).join('');\nconst causes = s.topCauses.map(([c, n]) => `<li>${esc(c)}: ${n} record${n > 1 ? 's' : ''}</li>`).join('') || '<li>None recorded</li>';\nconst html = `<div style=\"font-family:Arial,sans-serif;max-width:680px\">\n<h2 style=\"margin:0 0 4px\">Weekly Meat Inspection Report</h2><p style=\"color:#555;margin:0 0 16px\">${esc(cfg.abattoir)} · ${esc(s.period)}</p>\n<p>${esc(summary)}</p>\n<p><b>${s.totals.slaughtered}</b> slaughtered · <b>${s.totals.whole}</b> whole condemned (<b>${s.totals.wholePct}%</b>) · <b>${s.totals.partial}</b> partial · <b>${s.totals.rejected}</b> rejected ante-mortem · <b>${s.totals.alerts}</b> alerts · <b>${s.totals.suspected}</b> suspected notifiable/zoonotic</p>\n<table style=\"border-collapse:collapse;width:100%\"><tr style=\"background:#f2f2f2\"><th ${td}>Species</th><th ${td}>Slaughtered</th><th ${td}>Whole condemned</th><th ${td}>Rate</th><th ${td}>vs last week</th><th ${td}>Partial</th></tr>${rows}</table>\n<h3>Top condemnation causes</h3><ul>${causes}</ul>\n<p style=\"color:#777;font-size:12px\">Figures calculated automatically from inspectors' daily records. Summary drafted by AI from those figures; please verify before onward reporting.</p></div>`;\nreturn [{ json: { html, subject: `Weekly meat inspection report: ${s.period}` } }];"
+      },
+      "id": "4dd306c8-9367-47c2-8e1d-04b3c44505f6",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config (weekly)').first().json.reportRecipients }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "be8a106d-15fd-4a43-b280-d7f9a73b0330",
+      "name": "Email Weekly Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        460
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily Inspection Form": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Check & Calculate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check & Calculate": {
+      "main": [
+        [
+          {
+            "node": "Log Inspection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Inspection": {
+      "main": [
+        [
+          {
+            "node": "Alert Vet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Monday 7am": {
+      "main": [
+        [
+          {
+            "node": "Config (weekly)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config (weekly)": {
+      "main": [
+        [
+          {
+            "node": "Read Inspections",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Inspections": {
+      "main": [
+        [
+          {
+            "node": "Weekly Statistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Statistics": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Write Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Write Summary": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Email Weekly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Vet?": {
+      "main": [
+        [
+          {
+            "node": "Urgent Email to Vet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
