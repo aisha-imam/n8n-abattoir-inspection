@@ -1,6 +1,6 @@
 # Abattoir Meat Inspection & Food Safety Reporting
 
-![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![Google Sheets](https://img.shields.io/badge/Google_Sheets-34A853?style=flat-square&logo=googlesheets&logoColor=white) ![Gmail](https://img.shields.io/badge/Gmail-EA4335?style=flat-square&logo=gmail&logoColor=white) ![Google Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white) ![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square) ![Status: portfolio demo](https://img.shields.io/badge/status-portfolio_demo-6E7781?style=flat-square)
+![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![Google Sheets](https://img.shields.io/badge/Google_Sheets-34A853?style=flat-square&logo=googlesheets&logoColor=white) ![Gmail](https://img.shields.io/badge/Gmail-EA4335?style=flat-square&logo=gmail&logoColor=white) ![Google Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white) [![tests](https://github.com/aisha-imam/n8n-abattoir-inspection/actions/workflows/tests.yml/badge.svg)](https://github.com/aisha-imam/n8n-abattoir-inspection/actions/workflows/tests.yml) ![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square) ![Status: portfolio demo](https://img.shields.io/badge/status-portfolio_demo-6E7781?style=flat-square)
 
 **Designed by a veterinarian who has worked as an abattoir meat inspector.** Inspectors log each day's results on a phone-friendly n8n form. The workflow checks the numbers, logs them, alerts the supervising vet immediately on zoonotic findings or high condemnations, and emails a weekly report with rates by species and week-on-week trends.
 
@@ -54,6 +54,25 @@ n8n Form Trigger · Google Sheets · Gmail · Google Gemini API
 4. Share the form URL with inspectors.
 
 No API keys or credentials are stored in this repo. All names and figures in samples are fictional.
+
+## Testing & monitoring
+
+Every workflow's logic is covered by automated tests that run on each push ([GitHub Actions](../../actions)). They run the real Code-node JavaScript from the workflow file against realistic and broken inputs, with no n8n instance or API keys needed.
+
+```bash
+npm test
+```
+
+What the tests check:
+
+- Slaughter numbers and condemnation rate are calculated.
+- A condemnation rate above the limit raises an alert.
+- A zoonotic finding such as TB always alerts the vet.
+- Records that do not add up are flagged for the inspector.
+- Weekly statistics only count the last 7 days.
+- Every workflow file is structurally sound: all connections point to real steps, no step is left unconnected, every Code node compiles and no real credentials are committed.
+
+**When something fails in production:** `workflow/error-alerts.json` is a shared error workflow. Set it as the *Error Workflow* in each workflow's settings and the owner gets an email within seconds naming the workflow, the failed step and the error, with a link to retry the run. Nothing fails silently.
 
 ## Repository structure
 
